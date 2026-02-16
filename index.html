@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>StockScan AI Trading Game</title>
+
+<script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+
+<style>
+body {
+  margin:0;
+  font-family: Arial, sans-serif;
+  color:white;
+  transition: background 1.5s ease;
+}
+
+h1 { margin:10px; }
+
+#topBar {
+  display:flex;
+  justify-content:space-around;
+  align-items:center;
+  padding:10px;
+  flex-wrap:wrap;
+}
+
+input, button {
+  padding:8px;
+  margin:5px;
+  border-radius:8px;
+  border:none;
+}
+
+button {
+  cursor:pointer;
+  font-weight:bold;
+}
+
+#chart {
+  height:400px;
+  margin:20px;
+}
+
+#stats {
+  text-align:center;
+  font-size:18px;
+}
+
+#aiTutor {
+  position:fixed;
+  bottom:20px;
+  right:20px;
+  width:300px;
+  background:rgba(0,0,0,0.85);
+  border-radius:15px;
+  padding:10px;
+}
+
+#chatWindow {
+  height:200px;
+  overflow-y:auto;
+  font-size:14px;
+  margin-bottom:5px;
+}
+
+#chatInput {
+  width:65%;
+}
+</style>
+</head>
+
+<body>
+
+<h1 align="center">📈 StockScan AI Trading Game</h1>
+
+<div id="topBar">
+  <input type="text" id="symbol" placeholder="Enter Symbol (AAPL)">
+  <button onclick="loadStock()">Load</button>
+  <button onclick="buy()">Buy</button>
+  <button onclick="sell()">Sell</button>
+</div>
+
+<div id="stats">
+  💰 Cash: <span id="cash">$10000</span> |
+  📦 Shares: <span id="shares">0</span> |
+  📊 Portfolio: <span id="portfolio">$10000</span> |
+  🏆 Level: <span id="level">1</span> |
+  ⭐ XP: <span id="xp">0</span>
+</div>
+
+<div id="chart"></div>
+
+<div id="aiTutor">
+  <div id="chatWindow"></div>
+  <input type="text" id="chatInput" placeholder="Ask trading question...">
+  <button onclick="askAI()">Ask</button>
+</div>
+
+<script>
+/* =============================
+   CONFIG
+============================= */
+
+const FINNHUB_KEY = "d69kar1r01qm5rv47sl0d69kar1r01qm5rv47slg";
+const OPENAI_KEY = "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";
+
+/* =============================
+   GAME VARIABLES
+============================= */
+
+let cash = 10000;
+let shares = 0;
+let currentPrice = 0;
+let symbol = "AAPL";
+let xp = 0;
+let level = 1;
+
+/* =============================
+   BACKGROUNDS
+============================= */
+
+const backgrounds = [
+  "linear-gradient(to right, #141e30, #243b55)",
+  "linear-gradient(to right, #000000, #434343)",
+  "linear-gradient(to right, #1f4037, #99f2c8)",
+  "linear-gradient(to right, #ff512f, #dd2476)",
+  "linear-gradient(to right, #4b6cb7, #182848)"
+];
+
+setInterval(() => {
+  document.body.style.background =
+    backgrounds[Math.floor(Math.random() * backgrounds.length)];
+}, 7000);
+
+/* =============================
+   CHART SETUP
+============================= */
+
+const chart = LightweightCharts.createChart(
+  document.getElementById('chart'),
+  { width: window.innerWidth - 40, height: 400 }
+);
+
+const candleSeries = chart.addCandlestickSeries();
+
+/* =============================
+   LOAD STOCK DATA
+============================= */
+
+async function loadStock() {
+  symbol = document.getElementById("symbol").value || "AAPL";
+
+  const to = Math.floor(Date.now()/1000);
+  const from = to - (60*60*24*100);
+
+  const res = await fetch(
+    `https://finnhub.io/api/v1/stock/candle?symbol=${symbol}&resolution=D&from=${from}&to=${to}&token=${FINNHUB_KEY}`
+  );
+
+  const data = await res.json();
+
+  if(data.s !== "ok") {
+    alert("Invalid symbol or API limit hit.");
+    return;
+  }
+
+  const candles = data.t.map((time,i)=>({
+    time: time,
+    open: data.o[i],
+    high: data.h[i],
+    low: data.l[i],
+    close: data.c[i]
+  }));
+
+  candleSeries.setData(candles);
+  currentPrice = data.c[data.c.length-1];
+}
+
+/* =============================
+   LIVE PRICE UPDATE
+============================= */
+
+async function updatePrice() {
+  const res = await fetch(
+    `https://finnhub.io/api/v1/quote?symbol=${symbol}&token=${FINNHUB_KEY}`
+  );
+  const data = await res.json();
+  currentPrice = data.c;
+  updateStats();
+}
+setInterval(updatePrice, 5000);
+
+/* =============================
+   TRADING FUNCTIONS
+============================= */
+
+function buy() {
+  if(cash >= currentPrice && currentPrice > 0) {
+    shares++;
+    cash -= currentPrice;
+    gainXP(10);
+    updateStats();
+  }
+}
+
+function sell() {
+  if(shares > 0) {
+    shares--;
+    cash += currentPrice;
+    gainXP(10);
+    updateStats();
+  }
+}
+
+function updateStats() {
+  document.getElementById("cash").innerText = "$" + cash.toFixed(2);
+  document.getElementById("shares").innerText = shares;
+  document.getElementById("portfolio").innerText =
+    "$" + (cash + shares*currentPrice).toFixed(2);
+}
+
+function gainXP(amount) {
+  xp += amount;
+  if(xp >= 100) {
+    level++;
+    xp = 0;
+    alert("Level Up! 🎉 Now Level " + level);
+  }
+  document.getElementById("xp").innerText = xp;
+  document.getElementById("level").innerText = level;
+}
+
+/* =============================
+   AI TUTOR
+============================= */
+
+async function askAI() {
+  const question = document.getElementById("chatInput").value;
+
+  const res = await fetch("https://api.openai.com/v1/chat/completions",{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      "Authorization":"Bearer " + OPENAI_KEY
+    },
+    body:JSON.stringify({
+      model:"gpt-4o-mini",
+      messages:[
+        {role:"system",content:"You are a helpful trading tutor teaching a beginner."},
+        {role:"user",content:question}
+      ]
+    })
+  });
+
+  const data = await res.json();
+  const reply = data.choices[0].message.content;
+
+  document.getElementById("chatWindow").innerHTML +=
+    "<div><b>You:</b> "+question+"</div>" +
+    "<div><b>AI:</b> "+reply+"</div><hr>";
+
+  document.getElementById("chatInput").value = "";
+}
+
+loadStock();
+</script>
+
+</body>
+</html>
